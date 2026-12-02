@@ -152,7 +152,6 @@ const Doc = ({ title, updated, children }) => (
   <main className="mx-auto max-w-3xl px-5 pb-6 pt-14">
     <h1 className="font-display text-4xl font-bold">{title}</h1>
     <p className="mt-1 text-sm text-ink-500">Last updated: {updated}</p>
-    <div className="mt-4"><Alert kind="info">Draft template. Have a qualified Nigerian lawyer review and adapt this document before launch.</Alert></div>
     <div className="mt-6 space-y-6 text-sm leading-7 text-ink-700 [&_h2]:mb-1 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-ink-900">{children}</div>
   </main>
 );
