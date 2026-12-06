@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import PricingPlans from '../../components/PricingPlans';
+import WhatsAppShowcase from '../../components/WhatsAppShowcase';
 
 function MiniOrder() {
   return (
@@ -68,7 +69,7 @@ export default function Home() {
             <Link to="/register" className="btn-primary px-6 py-3">Get Started Free</Link>
             <Link to="/how-it-works" className="btn-ghost px-6 py-3">See how it works</Link>
           </div>
-          <div className="mt-6 flex flex-wrap gap-2">{['Online payments', 'Distance-based delivery', 'Meal sizes & add-ons', 'Scheduled orders', 'Multi-branch', 'Earnings reports'].map((t) => <span key={t} className="chip">{t}</span>)}</div>
+          <div className="mt-6 flex flex-wrap gap-2">{['Online payments', 'Distance-based delivery', 'Meal sizes & add-ons', 'Scheduled orders', 'WhatsApp ordering', 'Multi-branch', 'Earnings reports'].map((t) => <span key={t} className="chip">{t}</span>)}</div>
         </div>
         <div className="relative overflow-hidden rounded-[2.5rem] bg-gradient-to-br from-brand-100 via-mint-100 to-amber-50 p-8">
           <PhoneMenu />
@@ -99,6 +100,9 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {/* WhatsApp ordering (animated walk-through) */}
+      <WhatsAppShowcase />
 
       {/* Everything Ordarly does */}
       <section className="mx-auto mt-20 max-w-6xl px-5">
