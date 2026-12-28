@@ -9,33 +9,77 @@ import { Link } from 'react-router-dom';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+const IN_PROGRESS = ['pending_dns', 'verifying', 'verified', 'configuring'];
+const STATUS_COLOR = { active: 'green', failed: 'red' };
+const STEP_DOT = { done: 'bg-brand-500 text-white', waiting: 'bg-amber-400 text-white', error: 'bg-red-500 text-white', todo: 'bg-black/10 text-ink-500' };
+
+// The server returns a "view" of the domain: { domain, status, label, steps[], records[], issue, url, note, available }.
+// Everything below tolerates missing fields, so an unexpected reply can never blank the Settings page.
 function CustomDomain({ isPro }) {
   const [info, setInfo] = useState(null); const [domain, setDomain] = useState(''); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
-  useEffect(() => { api.get('/restaurant/custom-domain').then((d) => { setInfo(d.domain ? d : null); setDomain(d.domain || ''); }); }, []);
+  const [loaded, setLoaded] = useState(false); const [available, setAvailable] = useState(true);
+  const apply = (d) => { if (d && typeof d === 'object') { setInfo(d.domain ? d : null); if (d.available === false) setAvailable(false); } };
+  const reload = useCallback(() => api.get('/restaurant/custom-domain').then((d) => { apply(d); if (d?.domain) setDomain(d.domain); }).catch((e) => setMsg({ kind: 'error', text: e.message })).finally(() => setLoaded(true)), []);
+  useEffect(() => { reload(); }, [reload]);
+  // Ordarly checks automatically in the background; while setup is in progress the page just refreshes the status now and then.
+  useEffect(() => {
+    if (!info || !IN_PROGRESS.includes(info.status)) return undefined;
+    const t = setInterval(() => { api.get('/restaurant/custom-domain').then(apply).catch(() => {}); }, 20000);
+    return () => clearInterval(t);
+  }, [info?.status]); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (fn) => { setBusy(true); setMsg(null); try { await fn(); } catch (e) { setMsg({ kind: 'error', text: e.message }); } finally { setBusy(false); } };
+  const records = Array.isArray(info?.records) ? info.records : []; const steps = Array.isArray(info?.steps) ? info.steps : [];
+  const copy = (t) => navigator.clipboard?.writeText(t).then(() => setMsg({ kind: 'ok', text: 'Copied.' })).catch(() => {});
   return (
     <div className="card p-6">
       <div className="mb-1 flex items-center gap-2"><h3 className="font-bold">Custom domain</h3><Badge color="amber">Pro</Badge></div>
       <p className="mb-4 text-sm text-ink-500">Serve your ordering page from your own domain, like <b>order.yourrestaurant.com</b>.</p>
-      {!isPro ? (
+      {!isPro && !info ? (
         <div className="rounded-2xl bg-tomato-50 p-4 text-sm">Custom domains are available on Pro. <Link to="/dashboard/subscription" className="font-semibold text-tomato-600 underline">Upgrade</Link></div>
-      ) : (
+      ) : !loaded ? <p className="text-sm text-ink-500">Loading…</p> : (
         <div className="space-y-4">
           {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input className="input" placeholder="order.yourrestaurant.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
-            <button className="btn-primary" disabled={busy || !domain} onClick={() => run(async () => { setInfo(await api.put('/restaurant/custom-domain', { domain })); })}>{info ? 'Update' : 'Connect'}</button>
-          </div>
+          {!available && <Alert kind="info">Custom domains are not switched on for this server yet. Please contact Ordarly support.</Alert>}
+          {!isPro && <Alert kind="info">Your plan no longer includes custom domains. You can still see or remove this domain. <Link to="/dashboard/subscription" className="underline">Upgrade</Link></Alert>}
+          {!info && isPro && (
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input className="input" placeholder="order.yourrestaurant.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+              <button className="btn-primary" disabled={busy || !domain.trim()} onClick={() => run(async () => { apply(await api.put('/restaurant/custom-domain', { domain: domain.trim() })); })}>{busy ? 'Connecting…' : 'Connect'}</button>
+            </div>
+          )}
           {info && (
-            <div className="space-y-3 rounded-2xl bg-mint-50 p-4 text-sm">
-              <div className="flex items-center gap-2"><b>{info.domain}</b>{info.status === 'verified' ? <Badge color="green">Verified</Badge> : <Badge color="amber">Waiting for DNS</Badge>}</div>
-              <p className="text-ink-500">Add these records at your domain provider, then click Verify:</p>
-              <div className="overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-ink-500"><tr><th className="py-1 pr-3">Type</th><th className="pr-3">Host</th><th>Value</th></tr></thead>
-                <tbody>{info.dns.map((r) => <tr key={r.type} className="border-t border-black/5"><td className="py-1.5 pr-3 font-bold">{r.type}</td><td className="break-all pr-3">{r.host}</td><td className="break-all">{r.value}</td></tr>)}</tbody></table></div>
-              <p className="text-xs text-ink-500">{info.note}</p>
-              <div className="flex gap-2">
-                <button className="btn-dark" disabled={busy} onClick={() => run(async () => { const r = await api.post('/restaurant/custom-domain/verify'); setInfo(r); setMsg(r.verified ? { kind: 'ok', text: 'Domain verified.' } : { kind: 'info', text: r.error }); })}>Verify DNS</button>
-                <button className="btn-ghost" onClick={() => run(async () => { await api.del('/restaurant/custom-domain'); setInfo(null); setDomain(''); })}>Remove</button>
+            <div className="space-y-4 rounded-2xl bg-mint-50 p-4 text-sm">
+              <div className="flex flex-wrap items-center gap-2"><b className="break-all">{info.domain}</b><Badge color={STATUS_COLOR[info.status] || 'amber'}>{info.label || info.status}</Badge></div>
+              {steps.length > 0 && (
+                <ol className="grid gap-2 sm:grid-cols-5">{steps.map((st, i) => (
+                  <li key={st.key} className="flex items-center gap-2 text-xs"><span className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold ${STEP_DOT[st.state] || STEP_DOT.todo}`}>{st.state === 'done' ? '✓' : i + 1}</span><span className={st.state === 'todo' ? 'text-ink-500' : 'font-semibold'}>{st.label}</span></li>))}</ol>
+              )}
+              {info.issue && info.status !== 'active' && <Alert kind={info.status === 'failed' ? 'error' : 'info'}>{info.issue}</Alert>}
+              {info.status === 'active' ? (
+                <p>Your domain is live. {info.url && <a className="font-semibold underline" href={info.url} target="_blank" rel="noreferrer">Open {info.url.replace('https://', '')}</a>}</p>
+              ) : info.status === 'failed' ? (
+                <p className="text-ink-500">Setup was stopped. Press <b>Try again</b> to restart it, then add the records below.</p>
+              ) : (
+                <p className="text-ink-500">Add these records at your domain provider (where you bought the domain). Ordarly checks automatically, so you can close this page.</p>
+              )}
+              {records.length > 0 && info.status !== 'active' && (
+                <div className="space-y-2">{records.map((r) => (
+                  <div key={r.id || `${r.type}-${r.host}`} className="rounded-xl bg-white p-3">
+                    <div className="mb-1 flex flex-wrap items-center gap-2 text-xs"><b>{r.title || r.type}</b>{r.done ? <Badge color="green">Done</Badge> : <Badge color="amber">To do</Badge>}</div>
+                    <div className="grid gap-1 text-xs sm:grid-cols-[70px_1fr]">
+                      <span className="text-ink-500">Type</span><b>{r.type}</b>
+                      <span className="text-ink-500">Host / Name</span><span className="break-all"><b>{r.hostLabel || r.host}</b>{r.hostLabel && r.hostLabel !== r.host ? <span className="text-ink-500"> (full name: {r.host})</span> : null} <button type="button" className="ml-1 underline" onClick={() => copy(r.hostLabel || r.host)}>Copy</button></span>
+                      <span className="text-ink-500">Value</span><span className="break-all"><b>{r.value}</b> <button type="button" className="ml-1 underline" onClick={() => copy(r.value)}>Copy</button></span>
+                    </div>
+                    {r.note && <p className="mt-1 text-[11px] text-ink-500">{r.note}</p>}
+                  </div>))}</div>
+              )}
+              {info.note && info.status !== 'active' && <p className="text-xs text-ink-500">{info.note}</p>}
+              <div className="flex flex-wrap gap-2">
+                {isPro && info.status === 'failed'
+                  ? <button className="btn-primary" disabled={busy} onClick={() => run(async () => { apply(await api.put('/restaurant/custom-domain', { domain: info.domain })); })}>Try again</button>
+                  : isPro && info.status !== 'active' && <button className="btn-dark" disabled={busy} onClick={() => run(async () => { const r = await api.post('/restaurant/custom-domain/verify'); apply(r); setMsg(r.status === 'active' ? { kind: 'ok', text: 'Your domain is live.' } : { kind: 'info', text: r.issue || 'Checked. Nothing has changed yet. DNS updates can take a while.' }); })}>{busy ? 'Checking…' : 'Check now'}</button>}
+                <button className="btn-ghost" disabled={busy} onClick={() => window.confirm('Remove this custom domain?') && run(async () => { const r = await api.del('/restaurant/custom-domain'); apply(r?.domain ? r : null); setInfo(r?.domain ? r : null); setDomain(''); })}>Remove</button>
               </div>
             </div>
           )}
